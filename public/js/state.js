@@ -65,6 +65,14 @@ export function setAdditions(items) {
   additions.push(...items);
 }
 
+export function resetAllState() {
+  edits.clear();
+  additions.length = 0;
+  for (const k of Object.keys(mirrorChoice)) delete mirrorChoice[k];
+  typed.message = false;
+  typed.branch = false;
+}
+
 /**
  * A number that belongs to something being added. Null for anything already there.
  */

@@ -1,11 +1,11 @@
 import { $ } from './constants.js';
-import { h, icon } from './dom.js';
+import { h, icon, ask } from './dom.js';
 import { api } from './api.js';
 import { paint } from './sync.js';
 import { setEdit } from './controls.js';
 import {
-  session, plan, edits, typed, payload, pending, fromCluster,
-  setSession, baseValue, clearAdditions,
+  session, plan, edits, additions, typed, payload, pending, fromCluster,
+  setSession, baseValue, resetAllState,
 } from './state.js';
 import { buildPools } from './pools-view.js';
 import { removeAddition } from './add-form.js';
@@ -21,18 +21,34 @@ function download(name, text) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+const flashState = new WeakMap();
+
 async function flash(button, work) {
-  const label = [...button.childNodes];
+  let state = flashState.get(button);
+  if (!state) {
+    state = { label: [...button.childNodes], timer: 0 };
+    flashState.set(button, state);
+  }
+  clearTimeout(state.timer);
   button.disabled = true;
+  let succeeded = false;
   try {
     await work();
+    succeeded = true;
     button.replaceChildren(icon('check'), 'Done');
   } catch (err) {
     banner(err.message);
     window.scrollTo({ top: 0 });
   }
   button.disabled = false;
-  setTimeout(() => button.replaceChildren(...label), 1200);
+  if (succeeded) {
+    state.timer = setTimeout(() => {
+      button.replaceChildren(...state.label);
+      state.timer = 0;
+    }, 1200);
+  } else {
+    button.replaceChildren(...state.label);
+  }
 }
 
 export async function draw(data) {
@@ -65,13 +81,28 @@ export function initActions() {
   hooks.replan = replan;
   hooks.removeAddition = removeAddition;
   hooks.undoChange = (id) => setEdit(id, baseValue(id));
+  hooks.setEdit = setEdit;
 
   $('reload').addEventListener('click', (e) => flash(e.currentTarget, () => open('POST', '/api/reload')));
-  $('reset-all').addEventListener('click', () => {
-    edits.clear();
-    clearAdditions();
+  $('reset-all').addEventListener('click', async () => {
+    const count = pending();
+    if (count > 1 || additions.length > 0) {
+      const ok = await ask(
+        'Reset all changes?',
+        `This discards all ${count} planned change${count === 1 ? '' : 's'}${additions.length ? ` (including ${additions.length} addition${additions.length === 1 ? '' : 's'})` : ''} and restores the original values.`,
+        'Reset all',
+      );
+      if (!ok) return;
+    }
+    resetAllState();
+    $('dry-run-output').hidden = true;
     paint();
     replan();
+  });
+
+  $('mobile-plan-cta')?.addEventListener('click', () => {
+    if (fromCluster()) $('apply')?.click();
+    else $('commit-open')?.click();
   });
 
   $('copy-diff').addEventListener('click', (e) => flash(e.currentTarget, async () => {
@@ -91,14 +122,21 @@ export function initActions() {
     if (file) download(`${fromCluster() ? `krm-${session.source.context.replace(/[^\w.-]+/g, '-')}` : 'tenancy'}@${baseTag()}.yaml`, file.content);
     banner('');
   }));
-  $('message').addEventListener('input', () => { typed.message = $('message').value !== plan.message; });
-  $('branch').addEventListener('input', () => { typed.branch = $('branch').value !== plan.branch; });
+  $('message').addEventListener('input', () => {
+    typed.message = $('message').value !== plan.message;
+    if (plan?.canCommit) $('commit').disabled = false;
+  });
+  $('branch').addEventListener('input', () => {
+    typed.branch = $('branch').value !== plan.branch;
+    if (plan?.canCommit) $('commit').disabled = false;
+  });
 
   $('dry-run').addEventListener('click', async () => {
     const out = $('dry-run-output');
     out.hidden = false;
     out.className = 'output';
     out.textContent = 'asking…';
+    out.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     try {
       const r = await api('POST', '/api/dry-run', payload());
       const waived = r.dependent.length > 0;
@@ -110,6 +148,7 @@ export function initActions() {
       out.classList.add('bad');
       out.textContent = err.message;
     }
+    out.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   });
 
   $('apply').addEventListener('click', async () => {
@@ -146,6 +185,8 @@ export function initActions() {
 
   $('commit').addEventListener('click', async () => {
     const out = $('commit-output');
+    const btn = $('commit');
+    btn.disabled = true;
     out.hidden = false;
     out.className = 'output';
     out.textContent = 'creating…';
@@ -161,6 +202,7 @@ export function initActions() {
     } catch (err) {
       out.classList.add('bad');
       out.textContent = err.message;
+      btn.disabled = !plan?.canCommit;
     }
   });
 

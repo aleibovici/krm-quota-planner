@@ -5,6 +5,7 @@ import {
   plan, additions, payload, pushAddition, setAdditions, setPlan, bumpPlanSeq,
 } from './state.js';
 import { queueSuffix, cascadeRemoveAdditions } from '/core/ui-helpers.js';
+import { closeAddMenu } from './browse.js';
 import { hooks } from './hooks.js';
 
 export function closeAddForm() {
@@ -28,6 +29,22 @@ export function buildAddButtons() {
   ];
   $('add-kinds').replaceChildren(...kinds.map(([kind, label, why]) =>
     h('button', { type: 'button', class: 'btn', 'data-add': kind, disabled: Boolean(why), title: why, onclick: () => openAddForm(kind) }, icon('plus'), label)));
+
+  const menu = $('add-menu-list');
+  if (menu) {
+    menu.replaceChildren(...kinds.map(([kind, label, why]) =>
+      h('button', {
+        type: 'button',
+        role: 'menuitem',
+        'data-add': kind,
+        disabled: Boolean(why),
+        title: why,
+        onclick: () => { closeAddMenu(); openAddForm(kind); },
+      }, icon('plus'), label)));
+  }
+
+  const panel = $('add-panel');
+  if (panel) panel.hidden = m.pools.length > 0;
 }
 
 /** @param {ReturnType<typeof formKit>} kit */
@@ -166,7 +183,13 @@ export function openAddForm(kind, preset = {}) {
   const form = $('add-form');
   const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
   const submit = h('button', { type: 'submit', class: 'btn primary' }, 'Add to the plan');
-  form.replaceChildren(h('h2', {}, built.title), h('p', { class: 'hint' }, built.note), h('div', { class: 'add-grid' }, built.fields), error,
+  form.replaceChildren(
+    h('header', { class: 'modal-head' },
+      h('h2', { id: 'add-dialog-title' }, built.title),
+      h('button', { type: 'button', class: 'icon-btn', 'data-close': true, 'aria-label': 'Close' }, icon('x'))),
+    h('p', { class: 'hint' }, built.note),
+    h('div', { class: 'add-grid' }, built.fields),
+    error,
     h('div', { class: 'actions end' }, h('button', { type: 'button', class: 'btn', onclick: closeAddForm }, 'Cancel'), submit));
   built.sync.forEach((s) => s());
   for (const [name, v] of Object.entries(preset)) {
