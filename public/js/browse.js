@@ -52,14 +52,20 @@ export function reveal(el, { focus = false } = {}) {
   requestAnimationFrame(() => target.classList.add('flash'));
   if (focus) {
     const isVisible = (node) => !node.hidden && !node.closest('[hidden]') && node.getClientRects().length > 0;
-    const focusable = target.matches('summary, button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]') && isVisible(target)
+    const selector = 'summary, button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)';
+    const focusable = target.matches(selector) && isVisible(target)
       ? target
-      : [...target.querySelectorAll('input:not(:disabled), button:not(:disabled), summary, select:not(:disabled), textarea:not(:disabled)')].find(isVisible);
+      : [...target.querySelectorAll(selector)].find(isVisible);
     if (focusable) {
       focusable.focus({ preventScroll: true });
-    } else {
-      target.setAttribute('tabindex', '-1');
+    } else if (isVisible(target)) {
+      const hadTabIndex = target.hasAttribute('tabindex');
+      if (!hadTabIndex) target.setAttribute('tabindex', '-1');
       target.focus({ preventScroll: true });
+      if (!hadTabIndex) target.addEventListener('blur', () => target.removeAttribute('tabindex'), { once: true });
+    } else {
+      const fallback = narrowMq.matches ? $('open-plan-drawer') : $('browse-filter');
+      if (fallback && isVisible(fallback)) fallback.focus({ preventScroll: true });
     }
   }
 }
