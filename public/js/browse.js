@@ -51,9 +51,10 @@ export function reveal(el, { focus = false } = {}) {
   target.classList.remove('flash');
   requestAnimationFrame(() => target.classList.add('flash'));
   if (focus) {
-    const focusable = target.matches('summary, button, input, select, textarea, [tabindex]')
+    const isVisible = (node) => !node.hidden && !node.closest('[hidden]') && node.getClientRects().length > 0;
+    const focusable = target.matches('summary, button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]') && isVisible(target)
       ? target
-      : target.querySelector('input:not(:disabled), button:not(:disabled), summary');
+      : [...target.querySelectorAll('input:not(:disabled), button:not(:disabled), summary, select:not(:disabled), textarea:not(:disabled)')].find(isVisible);
     if (focusable) {
       focusable.focus({ preventScroll: true });
     } else {
