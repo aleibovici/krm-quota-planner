@@ -4,8 +4,8 @@ import { api } from './api.js';
 import { paint } from './sync.js';
 import { setEdit } from './controls.js';
 import {
-  session, plan, edits, additions, typed, mirrorChoice, payload, pending, fromCluster,
-  setSession, baseValue, resetAllState, committing, setCommitting, commitHeld, setCommitHeld,
+  session, plan, edits, additions, typed, mirrorChoice, payload, payloadKey, pending, fromCluster,
+  setSession, baseValue, resetAllState, committing, setCommitting, setLastCommitted, isCommitHeld,
 } from './state.js';
 import { buildPools } from './pools-view.js';
 import { removeAddition } from './add-form.js';
@@ -131,15 +131,11 @@ export function initActions() {
   }));
   $('message').addEventListener('input', () => {
     typed.message = $('message').value !== plan.message;
-    if (committing) return;
-    if (commitHeld) setCommitHeld(false);
-    if (plan?.canCommit) $('commit').disabled = false;
+    $('commit').disabled = committing || !plan?.canCommit || isCommitHeld($('branch').value, $('message').value);
   });
   $('branch').addEventListener('input', () => {
     typed.branch = $('branch').value !== plan.branch;
-    if (committing) return;
-    if (commitHeld) setCommitHeld(false);
-    if (plan?.canCommit) $('commit').disabled = false;
+    $('commit').disabled = committing || !plan?.canCommit || isCommitHeld($('branch').value, $('message').value);
   });
 
   $('dry-run').addEventListener('click', async () => {
@@ -197,7 +193,7 @@ export function initActions() {
   $('commit').addEventListener('click', async () => {
     const out = $('commit-output');
     const btn = $('commit');
-    if (committing || commitHeld) {
+    if (committing || isCommitHeld($('branch').value, $('message').value)) {
       btn.disabled = true;
       return;
     }
@@ -207,9 +203,12 @@ export function initActions() {
     out.className = 'output';
     out.textContent = 'creating…';
     const body = payload();
-    const reqKey = JSON.stringify(body);
+    const reqBaseSha = session?.source?.sha ?? '';
+    const reqKey = payloadKey();
     const reqMessage = $('message').value;
     const reqBranch = $('branch').value;
+    const reqMessageTyped = typed.message;
+    const reqBranchTyped = typed.branch;
     try {
       const r = await api('POST', '/api/commit', { ...body, message: reqMessage, branch: reqBranch });
       const push = `git -C ${r.repo} push -u origin ${r.branch}`;
@@ -219,15 +218,20 @@ export function initActions() {
         h('p', {}, 'To publish it:'),
         h('pre', {}, commands),
         h('div', { class: 'actions end' }, h('button', { type: 'button', class: 'btn primary', onclick: (e) => flash(e.currentTarget, () => navigator.clipboard.writeText(commands)) }, 'Copy commands')));
-      if (JSON.stringify(payload()) === reqKey && $('message').value === reqMessage && $('branch').value === reqBranch) {
-        setCommitHeld(true);
-      }
+      setLastCommitted({
+        baseSha: reqBaseSha,
+        payloadKey: reqKey,
+        branchTyped: reqBranchTyped,
+        branch: reqBranch,
+        messageTyped: reqMessageTyped,
+        message: reqMessage,
+      });
     } catch (err) {
       out.classList.add('bad');
       out.textContent = err.message;
     } finally {
       setCommitting(false);
-      btn.disabled = commitHeld || !plan?.canCommit;
+      btn.disabled = !plan?.canCommit || isCommitHeld($('branch').value, $('message').value);
     }
   });
 

@@ -16,15 +16,15 @@ export const typed = { message: false, branch: false };
 export let planSeq = 0;
 /** True while /api/commit is in flight. A redraw must not re-enable #commit. */
 export let committing = false;
-/** True after a commit succeeded, until the user edits the message or branch. */
-export let commitHeld = false;
+/** Snapshot of the last successful commit, used to derive whether #commit stays held. */
+export let lastCommitted = null;
 
 export function setCommitting(v) {
   committing = Boolean(v);
 }
 
-export function setCommitHeld(v) {
-  commitHeld = Boolean(v);
+export function setLastCommitted(snapshot) {
+  lastCommitted = snapshot;
 }
 
 export const fid = (...parts) => parts.join('/');
@@ -34,13 +34,25 @@ export const value = (id) => {
   return added ? added.get() : edits.has(id) ? edits.get(id) : baseValue(id);
 };
 export const payload = (extra = []) => ({ edits: [...edits].map(([id, v]) => ({ id, value: v })), additions: [...additions, ...extra], mirrors: mirrorChoice });
+export const payloadKey = () => JSON.stringify({
+  edits: [...edits].sort(([a], [b]) => a.localeCompare(b)),
+  additions,
+  mirrors: Object.keys(mirrorChoice).sort().map((k) => [k, mirrorChoice[k]]),
+});
+export function isCommitHeld(branchValue, messageValue) {
+  if (!lastCommitted) return false;
+  if ((session?.source?.sha ?? '') !== lastCommitted.baseSha) return false;
+  if (payloadKey() !== lastCommitted.payloadKey) return false;
+  const sameBranch = (!lastCommitted.branchTyped && !typed.branch) || branchValue === lastCommitted.branch;
+  const sameMessage = (!lastCommitted.messageTyped && !typed.message) || messageValue === lastCommitted.message;
+  return sameBranch && sameMessage;
+}
 export const pending = () => edits.size + additions.length;
 export const fromCluster = () => session.source.kind === 'cluster';
 
 export function setSession(data) {
   session = data;
   plan = data.plan;
-  commitHeld = false;
 }
 
 export function setPlan(next) {
@@ -84,7 +96,6 @@ export function resetAllState() {
   for (const k of Object.keys(mirrorChoice)) delete mirrorChoice[k];
   typed.message = false;
   typed.branch = false;
-  commitHeld = false;
 }
 
 /**

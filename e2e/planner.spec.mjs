@@ -105,9 +105,18 @@ test.describe('GPU quota planner (git mode)', () => {
     const tenancy = execFileSync('git', ['-C', repo, 'show', `${sha}:services/kai-scheduler/manifests/tenancy.yaml`], { encoding: 'utf8' });
     expect(tenancy).toMatch(/deserved: 0\.5/);
 
-    // Commit stays disabled for the committed plan, and unlocks after a new edit.
+    // Commit stays disabled for the committed plan across Reload, and unlocks after a new edit.
     await expect(page.locator('#commit')).toBeDisabled();
     await page.locator('#commit-dialog [data-close]').click();
+    const reloaded = page.waitForResponse((r) => r.url().includes('/api/reload') && r.ok());
+    const replanned = waitForPlan(page);
+    await page.getByRole('button', { name: 'Reload' }).click();
+    await reloaded;
+    await replanned;
+    await page.getByRole('button', { name: 'Review and commit' }).click();
+    await expect(page.locator('#commit')).toBeDisabled();
+    await page.locator('#commit-dialog [data-close]').click();
+
     await page.getByRole('spinbutton', { name: /Guaranteed for benchmark-rtx/i }).fill('0.75');
     await waitForPlan(page);
     await page.getByRole('button', { name: 'Review and commit' }).click();

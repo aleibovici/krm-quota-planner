@@ -5,8 +5,8 @@ import { h, icon } from './dom.js';
 import { api } from './api.js';
 import { bindReplan } from './controls.js';
 import {
-  plan, session, mirrorChoice, typed, payload, fromCluster,
-  setPlan, getDrawnShape, bumpPlanSeq, getPlanSeq, committing, commitHeld, setCommitHeld,
+  plan, session, mirrorChoice, typed, payload, payloadKey, fromCluster,
+  setPlan, getDrawnShape, bumpPlanSeq, getPlanSeq, committing, isCommitHeld,
 } from './state.js';
 import { shapeOf } from '/core/ui-helpers.js';
 import { hooks } from './hooks.js';
@@ -134,11 +134,10 @@ export function renderPlan() {
 
   renderCoupled();
 
-  const planKey = JSON.stringify(payload());
-  if (planKey !== lastPlanKey) {
-    lastPlanKey = planKey;
+  const key = payloadKey();
+  if (key !== lastPlanKey) {
+    lastPlanKey = key;
     $('dry-run-output').hidden = true;
-    if (commitHeld) setCommitHeld(false);
   }
 
   const diff = $('diff');
@@ -158,7 +157,7 @@ export function renderPlan() {
   } else {
     if (!typed.message) $('message').value = plan.message;
     if (!typed.branch) $('branch').value = plan.branch;
-    $('commit').disabled = committing || commitHeld || !plan.canCommit;
+    $('commit').disabled = committing || !plan.canCommit || isCommitHeld($('branch').value, $('message').value);
     $('commit').title = blocked;
     $('commit-open').disabled = !plan.canCommit;
     $('commit-open').title = blocked;
