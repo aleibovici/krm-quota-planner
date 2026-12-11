@@ -40,7 +40,7 @@ export function setDeptOpen(section, open, { remember = true } = {}) {
 }
 
 /** Open whatever is closed around an element, bring it on screen, and flash it. */
-export function reveal(el) {
+export function reveal(el, { focus = false } = {}) {
   const pool = el.closest('.pool');
   const dept = el.closest('.dept');
   if (pool && !pool.open) pool.open = true;
@@ -50,15 +50,38 @@ export function reveal(el) {
   const target = el.closest('.row, .dept-head, .pool > summary') ?? el;
   target.classList.remove('flash');
   requestAnimationFrame(() => target.classList.add('flash'));
+  if (focus) {
+    const focusable = target.matches('summary, button, input, select, textarea, [tabindex]')
+      ? target
+      : target.querySelector('input:not(:disabled), button:not(:disabled), summary');
+    if (focusable) {
+      focusable.focus({ preventScroll: true });
+    } else {
+      target.setAttribute('tabindex', '-1');
+      target.focus({ preventScroll: true });
+    }
+  }
 }
 
 function syncSideInert() {
   const side = $('side');
   if (!side) return;
+  const bg = [document.querySelector('.appbar'), $('banner'), $('left'), $('mobile-plan-bar'), $('show-plan')].filter(Boolean);
   if (narrowMq.matches) {
     side.inert = !drawerOpen;
+    if (drawerOpen) {
+      side.setAttribute('role', 'dialog');
+      side.setAttribute('aria-modal', 'true');
+    } else {
+      side.removeAttribute('role');
+      side.removeAttribute('aria-modal');
+    }
+    for (const el of bg) el.inert = drawerOpen;
   } else {
     side.inert = false;
+    side.removeAttribute('role');
+    side.removeAttribute('aria-modal');
+    for (const el of bg) el.inert = false;
   }
 }
 
@@ -180,7 +203,7 @@ export function closeAddMenu({ restoreFocus = false } = {}) {
 
 export function initBrowse() {
   hooks.syncEmptyNotes = syncBrowseEmptyStates;
-  hooks.closePlanDrawer = () => setPlanDrawer(false);
+  hooks.closePlanDrawer = (opts) => setPlanDrawer(false, opts);
 
   try {
     if (localStorage.getItem(PLAN_KEY) === '1') setPlanCollapsed(true);
@@ -208,10 +231,12 @@ export function initBrowse() {
   $('open-plan-drawer')?.addEventListener('click', () => setPlanDrawer(!drawerOpen));
   $('plan-backdrop')?.addEventListener('click', () => setPlanDrawer(false, { restoreFocus: true }));
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && drawerOpen) {
-      e.preventDefault();
-      setPlanDrawer(false, { restoreFocus: true });
-    }
+    if (e.key !== 'Escape' || !drawerOpen || e.defaultPrevented) return;
+    const tipOpen = $('tip') && !$('tip').hidden;
+    const menuOpen = $('add-menu-list') && !$('add-menu-list').hidden;
+    if (document.querySelector('dialog[open]') || menuOpen || tipOpen) return;
+    e.preventDefault();
+    setPlanDrawer(false, { restoreFocus: true });
   });
 
   $('browse-filter')?.addEventListener('input', applyBrowseFilter);

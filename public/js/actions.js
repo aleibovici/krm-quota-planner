@@ -4,8 +4,8 @@ import { api } from './api.js';
 import { paint } from './sync.js';
 import { setEdit } from './controls.js';
 import {
-  session, plan, edits, additions, typed, payload, pending, fromCluster,
-  setSession, baseValue, resetAllState,
+  session, plan, edits, additions, typed, mirrorChoice, payload, pending, fromCluster,
+  setSession, baseValue, resetAllState, committing, setCommitting,
 } from './state.js';
 import { buildPools } from './pools-view.js';
 import { removeAddition } from './add-form.js';
@@ -86,10 +86,17 @@ export function initActions() {
   $('reload').addEventListener('click', (e) => flash(e.currentTarget, () => open('POST', '/api/reload')));
   $('reset-all').addEventListener('click', async () => {
     const count = pending();
-    if (count > 1 || additions.length > 0) {
+    const mirrorCount = Object.keys(mirrorChoice).length;
+    const hasTyped = typed.message || typed.branch;
+    if (count > 1 || additions.length > 0 || mirrorCount > 0 || hasTyped) {
+      const extras = [];
+      if (additions.length) extras.push(`${additions.length} addition${additions.length === 1 ? '' : 's'}`);
+      if (mirrorCount) extras.push(`${mirrorCount} ResourceQuota choice${mirrorCount === 1 ? '' : 's'}`);
+      if (hasTyped) extras.push('custom commit text');
+      const detail = extras.length ? ` (including ${extras.join(', ')})` : '';
       const ok = await ask(
         'Reset all changes?',
-        `This discards all ${count} planned change${count === 1 ? '' : 's'}${additions.length ? ` (including ${additions.length} addition${additions.length === 1 ? '' : 's'})` : ''} and restores the original values.`,
+        `This discards all ${count} planned change${count === 1 ? '' : 's'}${detail} and restores the original values.`,
         'Reset all',
       );
       if (!ok) return;
@@ -124,11 +131,11 @@ export function initActions() {
   }));
   $('message').addEventListener('input', () => {
     typed.message = $('message').value !== plan.message;
-    if (plan?.canCommit) $('commit').disabled = false;
+    if (!committing && plan?.canCommit) $('commit').disabled = false;
   });
   $('branch').addEventListener('input', () => {
     typed.branch = $('branch').value !== plan.branch;
-    if (plan?.canCommit) $('commit').disabled = false;
+    if (!committing && plan?.canCommit) $('commit').disabled = false;
   });
 
   $('dry-run').addEventListener('click', async () => {
@@ -184,8 +191,10 @@ export function initActions() {
   });
 
   $('commit').addEventListener('click', async () => {
+    if (committing) return;
     const out = $('commit-output');
     const btn = $('commit');
+    setCommitting(true);
     btn.disabled = true;
     out.hidden = false;
     out.className = 'output';
@@ -203,6 +212,8 @@ export function initActions() {
       out.classList.add('bad');
       out.textContent = err.message;
       btn.disabled = !plan?.canCommit;
+    } finally {
+      setCommitting(false);
     }
   });
 

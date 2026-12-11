@@ -274,16 +274,40 @@ test.describe('GPU quota planner (git mode)', () => {
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(0);
 
+    // Make an edit so Review and commit is enabled inside the drawer.
+    await page.getByRole('spinbutton', { name: /Guaranteed for benchmark-rtx/i }).fill('0.5');
+    await waitForPlan(page);
+
     const trigger = page.locator('#open-plan-drawer');
     await expect(trigger).toBeVisible();
     await trigger.click();
     await expect(page.locator('main')).toHaveClass(/plan-drawer-open/);
     await expect(page.locator('#side')).toBeVisible();
+    await expect(page.locator('#side')).toHaveAttribute('aria-modal', 'true');
+    await expect(page.locator('#left')).toHaveJSProperty('inert', true);
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+
+    // Escape closes a modal opened from the drawer without closing the drawer behind it.
+    await page.locator('#commit-open').click();
+    await expect(page.locator('#commit-dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#commit-dialog')).toBeHidden();
+    await expect(page.locator('main')).toHaveClass(/plan-drawer-open/);
 
     await page.keyboard.press('Escape');
     await expect(page.locator('main')).not.toHaveClass(/plan-drawer-open/);
+    await expect(page.locator('#left')).toHaveJSProperty('inert', false);
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');
     await expect(trigger).toBeFocused();
+
+    // Activating a finding from inside the drawer closes it and moves focus to the revealed target.
+    await page.getByRole('spinbutton', { name: /Guaranteed for workspace-rtx/i }).fill('4');
+    await waitForPlan(page);
+    await trigger.click();
+    await expect(page.locator('main')).toHaveClass(/plan-drawer-open/);
+    await page.locator('#findings .finding-btn').first().click();
+    await expect(page.locator('main')).not.toHaveClass(/plan-drawer-open/);
+    const activeTag = await page.evaluate(() => document.activeElement?.tagName ?? '');
+    expect(activeTag).not.toBe('BODY');
   });
 });

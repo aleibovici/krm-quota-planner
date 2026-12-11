@@ -52,7 +52,13 @@ export function hideTip() {
 function bindGlobalTipDismiss() {
   if (tipDismissBound) return;
   tipDismissBound = true;
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideTip(); });
+  document.addEventListener('keydown', (e) => {
+    const box = $('tip');
+    if (e.key === 'Escape' && box && !box.hidden) {
+      e.preventDefault();
+      hideTip();
+    }
+  });
   window.addEventListener('scroll', hideTip, { capture: true, passive: true });
   document.addEventListener('pointerdown', (e) => {
     if (tipOwner && !tipOwner.contains(e.target)) hideTip();

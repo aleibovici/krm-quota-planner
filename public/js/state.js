@@ -14,6 +14,11 @@ export let drawnShape = '';
 export const mirrorChoice = {};
 export const typed = { message: false, branch: false };
 export let planSeq = 0;
+export let committing = false;
+
+export function setCommitting(v) {
+  committing = Boolean(v);
+}
 
 export const fid = (...parts) => parts.join('/');
 export const baseValue = (id) => plan.model.base.values[id];

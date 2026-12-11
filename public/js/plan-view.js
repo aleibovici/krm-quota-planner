@@ -6,7 +6,7 @@ import { api } from './api.js';
 import { bindReplan } from './controls.js';
 import {
   plan, session, mirrorChoice, typed, payload, fromCluster,
-  setPlan, getDrawnShape, bumpPlanSeq, getPlanSeq,
+  setPlan, getDrawnShape, bumpPlanSeq, getPlanSeq, committing,
 } from './state.js';
 import { shapeOf } from '/core/ui-helpers.js';
 import { hooks } from './hooks.js';
@@ -69,9 +69,13 @@ export function renderPlan() {
           class: 'finding-btn',
           title: `Show ${f.queue ?? f.pool}`,
           onclick: () => {
-            hooks.closePlanDrawer();
             const el = placeOf(f);
-            if (el) reveal(el);
+            if (el) {
+              hooks.closePlanDrawer();
+              reveal(el, { focus: true });
+            } else {
+              hooks.closePlanDrawer({ restoreFocus: true });
+            }
           },
         }, ...content));
     }
@@ -153,10 +157,10 @@ export function renderPlan() {
   } else {
     if (!typed.message) $('message').value = plan.message;
     if (!typed.branch) $('branch').value = plan.branch;
-    for (const id of ['commit', 'commit-open']) {
-      $(id).disabled = !plan.canCommit;
-      $(id).title = blocked;
-    }
+    $('commit').disabled = committing || !plan.canCommit;
+    $('commit').title = blocked;
+    $('commit-open').disabled = !plan.canCommit;
+    $('commit-open').title = blocked;
   }
   const mobCta = $('mobile-plan-cta');
   if (mobCta) {
