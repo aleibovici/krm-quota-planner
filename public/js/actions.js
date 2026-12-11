@@ -5,7 +5,8 @@ import { paint } from './sync.js';
 import { setEdit } from './controls.js';
 import {
   session, plan, edits, additions, typed, mirrorChoice, payload, payloadKey, pending, fromCluster,
-  setSession, baseValue, resetAllState, committing, setCommitting, setLastCommitted, isCommitHeld,
+  setSession, baseValue, resetAllState, committing, setCommitting, setLastCommitted,
+  canonicalBranch, canonicalMessage, isCommitHeld,
 } from './state.js';
 import { buildPools } from './pools-view.js';
 import { removeAddition } from './add-form.js';
@@ -207,8 +208,8 @@ export function initActions() {
     const reqKey = payloadKey();
     const reqMessage = $('message').value;
     const reqBranch = $('branch').value;
-    const reqMessageTyped = typed.message;
-    const reqBranchTyped = typed.branch;
+    const reqBranchKey = canonicalBranch(reqBranch, typed.branch);
+    const reqMessageKey = canonicalMessage(reqMessage, typed.message);
     try {
       const r = await api('POST', '/api/commit', { ...body, message: reqMessage, branch: reqBranch });
       const push = `git -C ${r.repo} push -u origin ${r.branch}`;
@@ -221,10 +222,9 @@ export function initActions() {
       setLastCommitted({
         baseSha: reqBaseSha,
         payloadKey: reqKey,
-        branchTyped: reqBranchTyped,
-        branch: reqBranch,
-        messageTyped: reqMessageTyped,
-        message: reqMessage,
+        branch: reqBranchKey,
+        resolvedBranch: String(r.branch ?? '').trim(),
+        message: reqMessageKey,
       });
     } catch (err) {
       out.classList.add('bad');

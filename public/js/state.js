@@ -39,12 +39,27 @@ export const payloadKey = () => JSON.stringify({
   additions,
   mirrors: Object.keys(mirrorChoice).sort().map((k) => [k, mirrorChoice[k]]),
 });
+export function canonicalBranch(value, isTyped) {
+  const trimmed = String(value ?? '').trim();
+  if (!isTyped || !trimmed || (plan?.branch && trimmed === String(plan.branch).trim())) return null;
+  return trimmed;
+}
+
+export function canonicalMessage(value, isTyped) {
+  const raw = String(value ?? '');
+  if (!isTyped || !raw || (plan?.message && raw === String(plan.message))) return null;
+  return raw;
+}
+
 export function isCommitHeld(branchValue, messageValue) {
   if (!lastCommitted) return false;
   if ((session?.source?.sha ?? '') !== lastCommitted.baseSha) return false;
   if (payloadKey() !== lastCommitted.payloadKey) return false;
-  const sameBranch = (!lastCommitted.branchTyped && !typed.branch) || branchValue === lastCommitted.branch;
-  const sameMessage = (!lastCommitted.messageTyped && !typed.message) || messageValue === lastCommitted.message;
+  const curBranch = canonicalBranch(branchValue, typed.branch);
+  const curMessage = canonicalMessage(messageValue, typed.message);
+  const sameBranch = curBranch === lastCommitted.branch
+    || (curBranch !== null && curBranch === lastCommitted.resolvedBranch);
+  const sameMessage = curMessage === lastCommitted.message;
   return sameBranch && sameMessage;
 }
 export const pending = () => edits.size + additions.length;
