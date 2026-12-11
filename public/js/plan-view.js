@@ -6,7 +6,7 @@ import { api } from './api.js';
 import { bindReplan } from './controls.js';
 import {
   plan, session, mirrorChoice, typed, payload, fromCluster,
-  setPlan, getDrawnShape, bumpPlanSeq, getPlanSeq, committing, commitHeld,
+  setPlan, getDrawnShape, bumpPlanSeq, getPlanSeq, committing, commitHeld, setCommitHeld,
 } from './state.js';
 import { shapeOf } from '/core/ui-helpers.js';
 import { hooks } from './hooks.js';
@@ -138,6 +138,7 @@ export function renderPlan() {
   if (planKey !== lastPlanKey) {
     lastPlanKey = planKey;
     $('dry-run-output').hidden = true;
+    if (commitHeld) setCommitHeld(false);
   }
 
   const diff = $('diff');

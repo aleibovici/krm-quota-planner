@@ -104,6 +104,14 @@ test.describe('GPU quota planner (git mode)', () => {
     expect(sha).toMatch(/^[0-9a-f]{40}$/);
     const tenancy = execFileSync('git', ['-C', repo, 'show', `${sha}:services/kai-scheduler/manifests/tenancy.yaml`], { encoding: 'utf8' });
     expect(tenancy).toMatch(/deserved: 0\.5/);
+
+    // Commit stays disabled for the committed plan, and unlocks after a new edit.
+    await expect(page.locator('#commit')).toBeDisabled();
+    await page.locator('#commit-dialog [data-close]').click();
+    await page.getByRole('spinbutton', { name: /Guaranteed for benchmark-rtx/i }).fill('0.75');
+    await waitForPlan(page);
+    await page.getByRole('button', { name: 'Review and commit' }).click();
+    await expect(page.locator('#commit')).toBeEnabled();
   });
 
   test('reload keeps edits and replans', async ({ page }) => {

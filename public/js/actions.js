@@ -206,8 +206,12 @@ export function initActions() {
     out.hidden = false;
     out.className = 'output';
     out.textContent = 'creating…';
+    const body = payload();
+    const reqKey = JSON.stringify(body);
+    const reqMessage = $('message').value;
+    const reqBranch = $('branch').value;
     try {
-      const r = await api('POST', '/api/commit', { ...payload(), message: $('message').value, branch: $('branch').value });
+      const r = await api('POST', '/api/commit', { ...body, message: reqMessage, branch: reqBranch });
       const push = `git -C ${r.repo} push -u origin ${r.branch}`;
       const commands = `${push}\ncd ${r.repo} && gh pr create --head ${r.branch} --fill`;
       out.replaceChildren(
@@ -215,14 +219,15 @@ export function initActions() {
         h('p', {}, 'To publish it:'),
         h('pre', {}, commands),
         h('div', { class: 'actions end' }, h('button', { type: 'button', class: 'btn primary', onclick: (e) => flash(e.currentTarget, () => navigator.clipboard.writeText(commands)) }, 'Copy commands')));
-      setCommitHeld(true);
-      btn.disabled = true;
+      if (JSON.stringify(payload()) === reqKey && $('message').value === reqMessage && $('branch').value === reqBranch) {
+        setCommitHeld(true);
+      }
     } catch (err) {
       out.classList.add('bad');
       out.textContent = err.message;
-      btn.disabled = !plan?.canCommit;
     } finally {
       setCommitting(false);
+      btn.disabled = commitHeld || !plan?.canCommit;
     }
   });
 

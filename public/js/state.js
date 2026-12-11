@@ -40,6 +40,7 @@ export const fromCluster = () => session.source.kind === 'cluster';
 export function setSession(data) {
   session = data;
   plan = data.plan;
+  commitHeld = false;
 }
 
 export function setPlan(next) {
@@ -83,6 +84,7 @@ export function resetAllState() {
   for (const k of Object.keys(mirrorChoice)) delete mirrorChoice[k];
   typed.message = false;
   typed.branch = false;
+  commitHeld = false;
 }
 
 /**
