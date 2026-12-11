@@ -6,7 +6,7 @@ import { api } from './api.js';
 import { bindReplan } from './controls.js';
 import {
   plan, session, mirrorChoice, typed, payload, fromCluster,
-  setPlan, getDrawnShape, bumpPlanSeq, getPlanSeq, committing,
+  setPlan, getDrawnShape, bumpPlanSeq, getPlanSeq, committing, commitHeld,
 } from './state.js';
 import { shapeOf } from '/core/ui-helpers.js';
 import { hooks } from './hooks.js';
@@ -157,7 +157,7 @@ export function renderPlan() {
   } else {
     if (!typed.message) $('message').value = plan.message;
     if (!typed.branch) $('branch').value = plan.branch;
-    $('commit').disabled = committing || !plan.canCommit;
+    $('commit').disabled = committing || commitHeld || !plan.canCommit;
     $('commit').title = blocked;
     $('commit-open').disabled = !plan.canCommit;
     $('commit-open').title = blocked;

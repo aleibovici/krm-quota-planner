@@ -55,8 +55,9 @@ function bindGlobalTipDismiss() {
   document.addEventListener('keydown', (e) => {
     const box = $('tip');
     if (e.key === 'Escape' && box && !box.hidden) {
-      e.preventDefault();
       hideTip();
+      // A dialog's own Escape must still close it.
+      if (!document.querySelector('dialog[open]')) e.preventDefault();
     }
   });
   window.addEventListener('scroll', hideTip, { capture: true, passive: true });

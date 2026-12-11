@@ -14,10 +14,17 @@ export let drawnShape = '';
 export const mirrorChoice = {};
 export const typed = { message: false, branch: false };
 export let planSeq = 0;
+/** True while /api/commit is in flight. A redraw must not re-enable #commit. */
 export let committing = false;
+/** True after a commit succeeded, until the user edits the message or branch. */
+export let commitHeld = false;
 
 export function setCommitting(v) {
   committing = Boolean(v);
+}
+
+export function setCommitHeld(v) {
+  commitHeld = Boolean(v);
 }
 
 export const fid = (...parts) => parts.join('/');

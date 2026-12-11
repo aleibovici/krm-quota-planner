@@ -92,6 +92,30 @@ function syncSideInert() {
   }
 }
 
+function focusable(root) {
+  if (!root) return [];
+  return [...root.querySelectorAll('a[href], button, input, textarea, select, summary, [tabindex]')]
+    .filter((el) => !el.disabled && el.tabIndex >= 0 && !el.hidden && !el.closest('[hidden]') && el.getClientRects().length > 0);
+}
+
+function trapDrawerFocus(e) {
+  if (document.querySelector('dialog[open]')) return;
+  const side = $('side');
+  const items = focusable(side);
+  if (!items.length) {
+    e.preventDefault();
+    return;
+  }
+  const first = items[0];
+  const last = items[items.length - 1];
+  const active = document.activeElement;
+  const inside = Boolean(active && side.contains(active));
+  if ((e.shiftKey && (!inside || active === first)) || (!e.shiftKey && (!inside || active === last))) {
+    e.preventDefault();
+    (e.shiftKey ? last : first).focus();
+  }
+}
+
 export function setPlanDrawer(open, { restoreFocus = false } = {}) {
   drawerOpen = narrowMq.matches ? Boolean(open) : false;
   $('main').classList.toggle('plan-drawer-open', drawerOpen);
@@ -100,7 +124,12 @@ export function setPlanDrawer(open, { restoreFocus = false } = {}) {
   $('open-plan-drawer')?.setAttribute('aria-expanded', String(drawerOpen));
   syncSideInert();
   if (drawerOpen) {
-    $('hide-plan')?.focus();
+    const closeBtn = $('hide-plan');
+    closeBtn?.focus();
+    // visibility can still be hidden for this frame; land on the close button once it is shown.
+    if (closeBtn && document.activeElement !== closeBtn) {
+      requestAnimationFrame(() => { if (drawerOpen) closeBtn.focus(); });
+    }
   } else if (restoreFocus) {
     $('open-plan-drawer')?.focus();
   }
@@ -238,10 +267,17 @@ export function initBrowse() {
   $('open-plan-drawer')?.addEventListener('click', () => setPlanDrawer(!drawerOpen));
   $('plan-backdrop')?.addEventListener('click', () => setPlanDrawer(false, { restoreFocus: true }));
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || !drawerOpen || e.defaultPrevented) return;
-    const tipOpen = $('tip') && !$('tip').hidden;
-    const menuOpen = $('add-menu-list') && !$('add-menu-list').hidden;
-    if (document.querySelector('dialog[open]') || menuOpen || tipOpen) return;
+    if (!drawerOpen) return;
+    if (e.key === 'Tab') {
+      trapDrawerFocus(e);
+      return;
+    }
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    // A dialog, the add menu, or a tooltip is the layer Escape should dismiss.
+    if (document.querySelector('dialog[open]')) return;
+    if ($('tip') && !$('tip').hidden) return;
+    const menu = $('add-menu-list');
+    if (menu && !menu.hidden && menu.contains(e.target)) return;
     e.preventDefault();
     setPlanDrawer(false, { restoreFocus: true });
   });

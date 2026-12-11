@@ -5,7 +5,7 @@ import { paint } from './sync.js';
 import { setEdit } from './controls.js';
 import {
   session, plan, edits, additions, typed, mirrorChoice, payload, pending, fromCluster,
-  setSession, baseValue, resetAllState, committing, setCommitting,
+  setSession, baseValue, resetAllState, committing, setCommitting, commitHeld, setCommitHeld,
 } from './state.js';
 import { buildPools } from './pools-view.js';
 import { removeAddition } from './add-form.js';
@@ -131,11 +131,15 @@ export function initActions() {
   }));
   $('message').addEventListener('input', () => {
     typed.message = $('message').value !== plan.message;
-    if (!committing && plan?.canCommit) $('commit').disabled = false;
+    if (committing) return;
+    if (commitHeld) setCommitHeld(false);
+    if (plan?.canCommit) $('commit').disabled = false;
   });
   $('branch').addEventListener('input', () => {
     typed.branch = $('branch').value !== plan.branch;
-    if (!committing && plan?.canCommit) $('commit').disabled = false;
+    if (committing) return;
+    if (commitHeld) setCommitHeld(false);
+    if (plan?.canCommit) $('commit').disabled = false;
   });
 
   $('dry-run').addEventListener('click', async () => {
@@ -191,9 +195,12 @@ export function initActions() {
   });
 
   $('commit').addEventListener('click', async () => {
-    if (committing) return;
     const out = $('commit-output');
     const btn = $('commit');
+    if (committing || commitHeld) {
+      btn.disabled = true;
+      return;
+    }
     setCommitting(true);
     btn.disabled = true;
     out.hidden = false;
@@ -208,6 +215,8 @@ export function initActions() {
         h('p', {}, 'To publish it:'),
         h('pre', {}, commands),
         h('div', { class: 'actions end' }, h('button', { type: 'button', class: 'btn primary', onclick: (e) => flash(e.currentTarget, () => navigator.clipboard.writeText(commands)) }, 'Copy commands')));
+      setCommitHeld(true);
+      btn.disabled = true;
     } catch (err) {
       out.classList.add('bad');
       out.textContent = err.message;

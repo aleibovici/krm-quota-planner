@@ -523,8 +523,8 @@ dialog.modal[open] { animation: pop 140ms ease-out; }
   main.plan-collapsed ~ #show-plan { display: none; }
   main.plan-collapsed #side { display: flex; }
   .plan-backdrop:not([hidden]) { display: block; position: fixed; inset: 0; z-index: 35; background: rgba(10, 12, 16, 0.45); backdrop-filter: blur(2px); }
-  #side { position: fixed; top: 0; right: 0; bottom: 0; z-index: 40; width: min(440px, 100vw); height: 100dvh; max-height: 100dvh; min-height: 0; border-radius: 16px 0 0 16px; border-right: 0; box-shadow: var(--shadow-lg); transform: translateX(100%); visibility: hidden; transition: transform 200ms ease, visibility 200ms; }
-  main.plan-drawer-open #side { transform: translateX(0); visibility: visible; }
+  #side { position: fixed; top: 0; right: 0; bottom: 0; z-index: 40; width: min(440px, 100vw); height: 100dvh; max-height: 100dvh; min-height: 0; border-radius: 16px 0 0 16px; border-right: 0; box-shadow: var(--shadow-lg); transform: translateX(100%); visibility: hidden; transition: transform 200ms ease, visibility 0s linear 200ms; }
+  main.plan-drawer-open #side { transform: translateX(0); visibility: visible; transition: transform 200ms ease, visibility 0s; }
   .mobile-plan-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; position: fixed; left: 0; right: 0; bottom: 0; z-index: 25; padding: 10px 16px; background: var(--surface); border-top: 1px solid var(--border-strong); box-shadow: 0 -6px 20px rgba(16, 24, 40, 0.08); }
   .mobile-plan-trigger { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); padding: 6px 10px; min-height: 38px; cursor: pointer; text-align: left; }
   .mobile-plan-trigger:hover { border-color: var(--border-strong); }
