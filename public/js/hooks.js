@@ -5,4 +5,7 @@ export const hooks = {
   draw: async () => {},
   removeAddition: () => {},
   undoChange: () => {},
+  setEdit: () => {},
+  syncEmptyNotes: () => {},
+  closePlanDrawer: () => {},
 };

@@ -14,6 +14,18 @@ export let drawnShape = '';
 export const mirrorChoice = {};
 export const typed = { message: false, branch: false };
 export let planSeq = 0;
+/** True while /api/commit is in flight. A redraw must not re-enable #commit. */
+export let committing = false;
+/** Snapshot of the last successful commit, used to derive whether #commit stays held. */
+export let lastCommitted = null;
+
+export function setCommitting(v) {
+  committing = Boolean(v);
+}
+
+export function setLastCommitted(snapshot) {
+  lastCommitted = snapshot;
+}
 
 export const fid = (...parts) => parts.join('/');
 export const baseValue = (id) => plan.model.base.values[id];
@@ -22,6 +34,34 @@ export const value = (id) => {
   return added ? added.get() : edits.has(id) ? edits.get(id) : baseValue(id);
 };
 export const payload = (extra = []) => ({ edits: [...edits].map(([id, v]) => ({ id, value: v })), additions: [...additions, ...extra], mirrors: mirrorChoice });
+export const payloadKey = () => JSON.stringify({
+  edits: [...edits].sort(([a], [b]) => a.localeCompare(b)),
+  additions,
+  mirrors: Object.keys(mirrorChoice).sort().map((k) => [k, mirrorChoice[k]]),
+});
+export function canonicalBranch(value, isTyped) {
+  const trimmed = String(value ?? '').trim();
+  if (!isTyped || !trimmed || (plan?.branch && trimmed === String(plan.branch).trim())) return null;
+  return trimmed;
+}
+
+export function canonicalMessage(value, isTyped) {
+  const raw = String(value ?? '');
+  if (!isTyped || !raw || (plan?.message && raw === String(plan.message))) return null;
+  return raw;
+}
+
+export function isCommitHeld(branchValue, messageValue) {
+  if (!lastCommitted) return false;
+  if ((session?.source?.sha ?? '') !== lastCommitted.baseSha) return false;
+  if (payloadKey() !== lastCommitted.payloadKey) return false;
+  const curBranch = canonicalBranch(branchValue, typed.branch);
+  const curMessage = canonicalMessage(messageValue, typed.message);
+  const sameBranch = curBranch === lastCommitted.branch
+    || (curBranch !== null && curBranch === lastCommitted.resolvedBranch);
+  const sameMessage = curMessage === lastCommitted.message;
+  return sameBranch && sameMessage;
+}
 export const pending = () => edits.size + additions.length;
 export const fromCluster = () => session.source.kind === 'cluster';
 
@@ -63,6 +103,14 @@ export function pushAddition(item) {
 export function setAdditions(items) {
   additions.length = 0;
   additions.push(...items);
+}
+
+export function resetAllState() {
+  edits.clear();
+  additions.length = 0;
+  for (const k of Object.keys(mirrorChoice)) delete mirrorChoice[k];
+  typed.message = false;
+  typed.branch = false;
 }
 
 /**

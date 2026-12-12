@@ -5,18 +5,22 @@ import { h, icon } from './dom.js';
 import { api } from './api.js';
 import { bindReplan } from './controls.js';
 import {
-  plan, session, mirrorChoice, typed, payload, fromCluster,
-  setPlan, getDrawnShape, bumpPlanSeq, getPlanSeq,
+  plan, session, mirrorChoice, typed, payload, payloadKey, fromCluster,
+  setPlan, getDrawnShape, bumpPlanSeq, getPlanSeq, committing, isCommitHeld,
 } from './state.js';
 import { shapeOf } from '/core/ui-helpers.js';
 import { hooks } from './hooks.js';
 import { paint } from './sync.js';
 import { reveal } from './browse.js';
 
+let lastPlanKey = '';
+
 export function banner(message, kind = 'error') {
-  $('banner').hidden = !message;
-  $('banner').className = kind === 'info' ? 'banner info' : 'banner';
-  $('banner').textContent = message;
+  const box = $('banner');
+  box.hidden = !message;
+  box.className = kind === 'info' ? 'banner info' : 'banner';
+  box.setAttribute('role', kind === 'info' ? 'status' : 'alert');
+  $('banner-text').textContent = message;
 }
 
 export async function replan() {
@@ -42,17 +46,40 @@ function placeOf(f) {
     || null;
 }
 
+/** Insert break opportunities after slashes so long file paths wrap cleanly. */
+function breakPath(path) {
+  const parts = path.split('/');
+  const out = [];
+  parts.forEach((part, i) => {
+    out.push(part);
+    if (i < parts.length - 1) out.push('/', h('wbr'));
+  });
+  return out;
+}
+
 export function renderPlan() {
   const levels = { error: 'error', warning: 'warning', info: 'note' };
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const finding = (f) => {
-    const li = h('li', { class: f.level }, icon(f.level), h('span', {}, h('span', { class: 'sr' }, `${levels[f.level]}: `), f.message));
+    const content = [icon(f.level), h('span', {}, h('span', { class: 'sr' }, `${levels[f.level]}: `), f.message)];
     if (placeOf(f)) {
-      li.classList.add('goto');
-      li.title = `Show ${f.queue ?? f.pool}`;
-      li.addEventListener('click', () => { const el = placeOf(f); if (el) reveal(el); });
+      return h('li', { class: `${f.level} goto` },
+        h('button', {
+          type: 'button',
+          class: 'finding-btn',
+          title: `Show ${f.queue ?? f.pool}`,
+          onclick: () => {
+            const el = placeOf(f);
+            if (el) {
+              hooks.closePlanDrawer();
+              reveal(el, { focus: true });
+            } else {
+              hooks.closePlanDrawer({ restoreFocus: true });
+            }
+          },
+        }, ...content));
     }
-    return li;
+    return h('li', { class: f.level }, ...content);
   };
   const errors = plan.findings.filter((f) => f.level === 'error');
   const warnings = plan.findings.filter((f) => f.level === 'warning');
@@ -83,10 +110,35 @@ export function renderPlan() {
       : warnings.length ? ['warn', `Ready · ${plural(warnings.length, 'warning')}`, 'warning'] : ['ok', 'Ready', 'check'];
   state.className = `pill ${tone}`;
   state.replaceChildren(...[mark && icon(mark), label].filter(Boolean));
-  $('plan-summary').textContent = plan.empty ? 'Nothing to apply yet'
+
+  const summaryText = plan.empty ? 'Nothing to apply yet'
     : `${plural(rows.length, 'change')}${errors.length ? ` · fix ${plural(errors.length, 'error')} first` : ''}`;
+  $('plan-summary').textContent = summaryText;
+
+  // Keep collapsed desktop button badge and narrow-screen bottom bar in sync.
+  const showBadge = $('show-plan-badge');
+  if (showBadge) {
+    const showIt = errors.length > 0 || rows.length > 0;
+    showBadge.hidden = !showIt;
+    if (showIt) {
+      showBadge.className = `pill ${errors.length ? 'bad' : warnings.length ? 'warn' : 'ok'}`;
+      showBadge.textContent = errors.length ? plural(errors.length, 'error') : plural(rows.length, 'change');
+    }
+  }
+  const mobState = $('mobile-plan-state');
+  if (mobState) {
+    mobState.className = `pill ${tone}`;
+    mobState.replaceChildren(...[mark && icon(mark), label].filter(Boolean));
+  }
+  if ($('mobile-plan-summary')) $('mobile-plan-summary').textContent = summaryText;
 
   renderCoupled();
+
+  const key = payloadKey();
+  if (key !== lastPlanKey) {
+    lastPlanKey = key;
+    $('dry-run-output').hidden = true;
+  }
 
   const diff = $('diff');
   diff.replaceChildren(...(plan.diff
@@ -105,10 +157,16 @@ export function renderPlan() {
   } else {
     if (!typed.message) $('message').value = plan.message;
     if (!typed.branch) $('branch').value = plan.branch;
-    for (const id of ['commit', 'commit-open']) {
-      $(id).disabled = !plan.canCommit;
-      $(id).title = blocked;
-    }
+    $('commit').disabled = committing || !plan.canCommit || isCommitHeld($('branch').value, $('message').value);
+    $('commit').title = blocked;
+    $('commit-open').disabled = !plan.canCommit;
+    $('commit-open').title = blocked;
+  }
+  const mobCta = $('mobile-plan-cta');
+  if (mobCta) {
+    mobCta.textContent = fromCluster() ? 'Show kubectl' : 'Review & commit';
+    mobCta.disabled = !plan.canCommit;
+    mobCta.title = blocked;
   }
 }
 
@@ -117,7 +175,7 @@ function renderCoupled() {
   const exp = plan.expectations;
   if (exp.file) {
     items.push(h('div', { class: 'coupled-item' }, icon('check'), h('span', {},
-      h('code', {}, exp.file),
+      h('code', {}, ...breakPath(exp.file)),
       h('span', { class: 'note' }, exp.changes.length
         ? `${[...new Set(exp.changes.map((c) => c.variable))].join(', ')} updated automatically (${exp.changes.map((c) => `${c.queue} ${c.from} → ${c.to}`).join('; ')}) — verify.sh compares the live queues with these`
         : 'no change needed — its expected numbers already match'))));
@@ -132,7 +190,7 @@ function renderCoupled() {
     const what = m.status === 'differs'
       ? `${m.object} ${m.key}: ${m.current} → ${m.suggested}. ${m.note}${m.differedBefore ? ' — it already differed before this plan, so it is left alone unless you tick it' : ''}. A ResourceQuota only counts whole-card pods.`
       : m.note;
-    items.push(h('div', { class: 'coupled-item' }, box, h('span', {}, h('code', {}, m.file), h('span', { class: 'note' }, what))));
+    items.push(h('div', { class: 'coupled-item' }, box, h('span', {}, h('code', {}, ...breakPath(m.file)), h('span', { class: 'note' }, what))));
   }
   if (plan.reminders.length) {
     items.push(h('h3', {}, 'Not written by this tool — add to the same PR'));

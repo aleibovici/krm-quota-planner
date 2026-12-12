@@ -73,11 +73,19 @@ export function buildPools() {
 function poolBar(poolName, mine, { labelled = false } = {}) {
   const track = h('div', { class: 'bar-track' });
   for (const { dept, dq } of mine) {
-    const seg = h('div', { class: 'seg', 'data-seg': dq.name }, labelled ? h('span', {}) : null);
+    const seg = labelled
+      ? h('button', {
+        type: 'button',
+        class: 'seg',
+        'data-seg': dq.name,
+        'aria-label': `Jump to ${dept.name} on ${poolName}`,
+      }, h('span', {}))
+      : h('div', { class: 'seg', 'data-seg': dq.name });
     if (labelled) {
       tip(seg, () => [h('div', {}, h('b', {}, cards(Math.max(0, value(fid('Department', dept.name, dq.name, 'gpu', 'deserved')) ?? 0))), ' guaranteed'), h('div', {}, `Department ${dept.name}`)]);
       seg.addEventListener('click', (e) => {
         e.preventDefault();
+        e.stopPropagation();
         const el = deptEl(dq.name);
         if (el) reveal(el.querySelector('.dept-head'));
       });
@@ -135,7 +143,7 @@ function buildPool(pool, mine, index, poolCount) {
     h('div', { class: 'bar-use', title: 'Cards in use right now, on the same scale', hidden: true }, h('i', {})),
     h('div', { class: 'facts' })),
   h('div', { class: 'pool-body' },
-    h('p', { class: 'callout', 'data-callout': 'pool', hidden: true }),
+    h('div', { class: 'callout', 'data-callout': 'pool', hidden: true }),
     mine.length ? mine.map((d) => buildDepartment(pool.name, d.dept, d.dq, d.children, count)) : h('p', { class: 'empty' }, 'No department has a queue on this pool yet.'),
     h('div', { class: 'pool-actions' },
       h('button', { type: 'button', class: 'btn small quiet', onclick: () => openAddForm('Department', { pool: pool.name }) }, icon('plus'), 'Department'))));
@@ -153,7 +161,13 @@ function buildDepartment(poolName, dept, dq, children, count) {
     const d = value(id('deserved'));
     return d === UNLIMITED || d === null || d === undefined ? count ?? guaranteed() : d;
   };
-  const top = () => Math.max(count ?? 0, deptShare(), 1);
+  const deptMax = () => Math.max(count ?? 0, deptShare(), 1);
+  const projDesMax = () => Math.max(deptShare(), 1);
+  const projLimMax = () => {
+    const dl = value(id('limit'));
+    const ceiling = dl !== UNLIMITED && Number.isFinite(dl) && dl > 0 ? dl : (count ?? deptShare());
+    return Math.max(ceiling, deptShare(), 1);
+  };
 
   const split = h('div', { class: 'split' });
   const current = (c) => Math.max(0, value(childId(c, 'deserved')) ?? 0);
@@ -176,13 +190,21 @@ function buildDepartment(poolName, dept, dq, children, count) {
       h('h3', {}, toggle),
       badge(isNewObject('Department', dept.name) || isNewQueue(dq.name)),
       h('span', { class: 'flags dept-flags' }),
-      h('div', { class: 'sub' }, h('span', { class: 'qname', title: 'The department\'s queue on this pool' }, dq.name), alsoOn(dept, dq))),
+      h('div', { class: 'sub' },
+        h('span', { class: 'qname', title: 'The department\'s queue on this pool' }, dq.name),
+        alsoOn(dept, dq),
+        h('button', {
+          type: 'button',
+          class: 'link pick',
+          title: `Choose which node pools department ${dept.name} has a queue on`,
+          onclick: (e) => { e.stopPropagation(); openPoolPicker('Department', dept.name); },
+        }, 'node pools…'))),
     h('div', { class: 'meter', title: 'What the projects are guaranteed, out of what the department has. The inner line is what they hold right now.' },
       h('div', { class: 'meter-bar' }, h('i', { class: 'fill' }), h('i', { class: 'use', hidden: true }), h('i', { class: 'bar-over', hidden: true })),
       h('div', { class: 'meter-text' })),
     h('div', { class: 'controls' },
-      numberControl({ id: id('deserved'), label: 'Guaranteed', max: top, title: 'deserved — what the department as a whole is guaranteed on this pool' }),
-      numberControl({ id: id('limit'), label: 'Limit', max: top, unlimited: true, title: 'limit — the most the department may ever hold on this pool' })));
+      numberControl({ id: id('deserved'), label: 'Guaranteed', max: deptMax, title: 'deserved — what the department as a whole is guaranteed on this pool' }),
+      numberControl({ id: id('limit'), label: 'Limit', max: deptMax, unlimited: true, title: 'limit — the most the department may ever hold on this pool' })));
 
   const section = h('section', {
     class: 'dept',
@@ -194,22 +216,25 @@ function buildDepartment(poolName, dept, dq, children, count) {
   },
   head,
   h('div', { class: 'dept-body', id: bodyId },
-    h('p', { class: 'callout', 'data-callout': 'dept', hidden: true }),
+    h('div', { class: 'callout', 'data-callout': 'dept', hidden: true }),
     h('div', { class: 'split-wrap' }, split, h('div', { class: 'ticks' }), h('i', { class: 'bar-over', hidden: true })),
     children.length
       ? h('div', { class: 'rows' },
         h('div', { class: 'row head', 'aria-hidden': 'true' },
-          h('span', {}, 'Project'), h('span', {}, 'In use'), h('span', {}, 'Guaranteed'), h('span', {}, 'Limit'),
+          h('span', {}, 'Project'),
+          h('span', { title: 'Black dot = live use · solid bar = guaranteed · light bar = limit' }, 'In use'),
+          h('span', {}, 'Guaranteed'), h('span', {}, 'Limit'),
           h('span', { class: 'advanced' }, 'Weight'), h('span', { class: 'advanced' }, 'Priority')),
-        children.map((c) => buildProjectRow(c, top)))
+        children.map((c) => buildProjectRow(c, { desMax: projDesMax, limMax: projLimMax })))
       : h('p', { class: 'empty' }, 'No project of this department has a queue on this pool yet.'),
     h('div', { class: 'dept-tools' },
       h('button', { type: 'button', class: 'btn small quiet', onclick: () => openAddForm('Project', { parent: dept.name, pool: dq.nodepool }) }, icon('plus'), 'Project'))));
 
   setDeptOpen(section, deptShouldOpen(deptKey, children.length), { remember: false });
-  // The whole header opens the department, except where it is being edited.
+  // The whole header opens the department, except where it is being edited or text is being selected.
   head.addEventListener('click', (e) => {
     if (e.target.closest('.controls')) return;
+    if (window.getSelection()?.toString()) return;
     setDeptOpen(section, !section.classList.contains('open'));
     paint();
   });
@@ -219,7 +244,7 @@ function buildDepartment(poolName, dept, dq, children, count) {
   return section;
 }
 
-function buildProjectRow({ project, q, series }, top) {
+function buildProjectRow({ project, q, series }, { desMax, limMax }) {
   const id = (...rest) => fid('Project', project.name, q.name, ...rest);
   const live = session.cluster.ok ? session.cluster.queues[q.name] : null;
   const des = h('div', { class: 'des' });
@@ -227,25 +252,27 @@ function buildProjectRow({ project, q, series }, top) {
   const use = live ? h('span', { class: 'use' }) : null;
   const text = h('span', { class: 'text' });
   const gauge = h('div', { class: 'gauge-wrap' }, h('div', { class: 'gauge' }, lim, des), use);
-  const flag = h('span', { class: 'row-flag', hidden: true });
-  const cell = (control) => h('div', { class: 'cell' }, control);
+  const flag = h('button', { type: 'button', class: 'row-flag', hidden: true });
+  const cell = (control, cls = 'cell') => h('div', { class: cls }, control);
   const other = otherResources(q);
   const where = [q.name, project.namespace === project.name ? null : `namespace ${project.namespace}`, other.open ? null : other.text].filter(Boolean).join(' · ');
   const row = h('div', {
     class: 'row',
     'data-queue': q.name,
+    'data-project': project.name,
     'data-search': `${project.name} ${project.namespace} ${q.name}`,
     style: series,
   },
     h('div', { class: 'who' },
       h('span', { class: 'name' }, h('span', { class: 'swatch' }), h('span', { class: 'nm' }, project.name), badge(isNewObject('Project', project.name) || isNewQueue(q.name)), flag),
       h('div', { class: 'sub' }, h('span', { class: 'qname', title: `Queue ${q.name} · namespace ${project.namespace} · ${other.text}` }, where), alsoOn(project, q),
-        h('button', { type: 'button', class: 'link also pick', title: `Choose which node pools ${project.name} has a queue on`, onclick: (e) => { e.stopPropagation(); openPoolPicker('Project', project.name); } }, 'node pools…'))),
+        h('button', { type: 'button', class: 'link pick', title: `Choose which node pools ${project.name} has a queue on`, onclick: (e) => { e.stopPropagation(); openPoolPicker('Project', project.name); } }, 'node pools…'))),
     h('div', { class: 'cell usage' }, gauge, text),
-    cell(numberControl({ id: id('gpu', 'deserved'), label: 'Guaranteed', slider: true, max: top, title: 'deserved — cards this project always gets, even when others want them' })),
-    cell(numberControl({ id: id('gpu', 'limit'), label: 'Limit', slider: true, max: top, unlimited: true, title: 'limit — the most it may hold when cards are idle; anything above the guarantee can be reclaimed' })),
+    cell(numberControl({ id: id('gpu', 'deserved'), label: 'Guaranteed', slider: true, max: desMax, title: 'deserved — cards this project always gets, even when others want them' }), 'cell quota'),
+    cell(numberControl({ id: id('gpu', 'limit'), label: 'Limit', slider: true, max: limMax, unlimited: true, title: 'limit — the most it may hold when cards are idle; anything above the guarantee can be reclaimed' }), 'cell quota'),
     h('div', { class: 'cell advanced' }, numberControl({ id: id('gpu', 'overQuotaWeight'), label: 'Weight', title: 'overQuotaWeight — its share of idle cards relative to the other projects' })),
-    h('div', { class: 'cell advanced' }, numberControl({ id: id('priority'), label: 'Priority', integer: true, title: 'queue priority — which queue is served first when several are waiting' })));
+    h('div', { class: 'cell advanced' }, numberControl({ id: id('priority'), label: 'Priority', integer: true, title: 'queue priority — which queue is served first when several are waiting' })),
+    h('div', { class: 'row-issues', hidden: true }));
 
   const now = () => ({ d: Math.max(0, value(id('gpu', 'deserved')) ?? 0), l: value(id('gpu', 'limit')) });
   tip(gauge, () => {

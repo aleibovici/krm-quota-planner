@@ -1,10 +1,11 @@
-// Which node pools a project is on, as one tick box per pool. Ticking a pool
-// adds a queue there (a Queue addition, like "Queue on another pool" makes);
-// unticking a pool that was only planned takes that addition back. A queue
-// that is in the source stays ticked: this tool adds, it does not delete.
+// Which node pools a project or department is on, as one tick box per pool.
+// Ticking a pool adds a queue there (a Queue addition, like "Queue on another
+// pool" makes); unticking a pool that was only planned takes that addition
+// back. A queue that is in the source stays ticked: this tool adds, it does
+// not delete.
 
 import { $, UNLIMITED } from './constants.js';
-import { h } from './dom.js';
+import { h, icon } from './dom.js';
 import { api } from './api.js';
 import {
   plan, additions, payload, setAdditions, setPlan, bumpPlanSeq,
@@ -21,11 +22,12 @@ export function openPoolPicker(ownerKind, ownerName) {
   const choices = poolChoices(m, additions, ownerKind, owner);
   const form = $('add-form');
   const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
-  const submit = h('button', { type: 'submit', class: 'btn primary' }, 'Update the plan');
+  const submit = h('button', { type: 'submit', class: 'btn primary', disabled: true }, 'Update the plan');
 
   const rows = choices.map((c) => {
+    const initialChecked = c.state !== 'free' && c.state !== 'blocked';
     const box = h('input', { type: 'checkbox', name: `pool/${c.pool.name}`, 'aria-label': `${ownerName} on ${c.pool.name}` });
-    box.checked = c.state !== 'free' && c.state !== 'blocked';
+    box.checked = initialChecked;
     box.disabled = c.state === 'source' || c.state === 'first' || c.state === 'blocked';
     const detail = h('div', { class: 'pick-detail' });
     const inputs = c.state === 'free' ? {
@@ -48,14 +50,26 @@ export function openPoolPicker(ownerKind, ownerName) {
       } else {
         detail.replaceChildren(h('span', { class: 'note' }, c.why));
       }
+      syncSubmit();
     };
     box.addEventListener('change', sync);
-    sync();
-    return { c, box, inputs, el: h('label', { class: 'pick-row', 'data-pick': c.pool.name }, box, h('span', { class: 'pick-body' }, h('b', {}, c.pool.name), detail)) };
+    return { c, box, initialChecked, inputs, sync, el: h('label', { class: 'pick-row', 'data-pick': c.pool.name }, box, h('span', { class: 'pick-body' }, h('b', {}, c.pool.name), detail)) };
   });
 
+  const hasEditable = rows.some((r) => !r.box.disabled);
+  function syncSubmit() {
+    const dirty = rows.some((r) => r.box.checked !== r.initialChecked);
+    submit.disabled = !dirty;
+    submit.title = !hasEditable
+      ? 'No pools can be added or removed here'
+      : dirty ? '' : 'Tick or untick a pool to update the plan';
+  }
+  rows.forEach((r) => r.sync());
+
   form.replaceChildren(
-    h('h2', {}, `Node pools of ${ownerKind.toLowerCase()} ${ownerName}`),
+    h('header', { class: 'modal-head' },
+      h('h2', { id: 'add-dialog-title' }, `Node pools of ${ownerKind.toLowerCase()} ${ownerName}`),
+      h('button', { type: 'button', class: 'icon-btn', 'data-close': true, 'aria-label': 'Close' }, icon('x'))),
     h('p', { class: 'hint' }, ownerKind === 'Project'
       ? 'A project has one queue per pool, on pools its department has a queue on. Tick a pool to give it a queue there; the numbers can be moved with the sliders afterwards.'
       : 'A department has one queue per pool. Tick a pool to give it a queue there; the numbers can be moved with the sliders afterwards.'),
@@ -101,8 +115,8 @@ export function openPoolPicker(ownerKind, ownerName) {
       error.textContent = err.message;
       error.hidden = false;
     } finally {
-      submit.disabled = false;
+      syncSubmit();
     }
   };
-  form.querySelector('input:not(:disabled)')?.focus();
+  (form.querySelector('input:not(:disabled)') ?? form.querySelector('[data-close]'))?.focus();
 }

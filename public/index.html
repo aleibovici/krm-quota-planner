@@ -24,7 +24,10 @@
     </div>
   </header>
 
-  <div class="banner" id="banner" role="status" hidden></div>
+  <div class="banner" id="banner" role="status" hidden>
+    <span id="banner-text"></span>
+    <button type="button" class="icon-btn" id="banner-close" aria-label="Dismiss message"></button>
+  </div>
 
   <main id="main">
     <div id="left">
@@ -35,12 +38,16 @@
         <button type="button" class="btn small" id="expand-all">Expand all</button>
         <button type="button" class="btn small" id="collapse-all">Collapse all</button>
         <button type="button" class="btn small" id="toggle-advanced" aria-pressed="false">Weight &amp; priority</button>
+        <div class="add-menu" id="add-menu">
+          <button type="button" class="btn small" id="add-menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="add-menu-list">Add</button>
+          <div class="menu-pop" id="add-menu-list" role="menu" hidden></div>
+        </div>
       </div>
       <section id="pools" aria-label="Node pools"><p class="loading">Reading the tenancy…</p></section>
-      <p class="browse-note" id="no-match" hidden>Nothing matches that filter.</p>
-      <p class="browse-note" id="no-issues">Nothing is over: every guarantee fits its limit, its department and its pool.</p>
+      <p class="browse-note" id="no-match" hidden><span id="no-match-text">Nothing matches that filter.</span> <button type="button" class="link" id="clear-filter">Clear filter</button></p>
+      <p class="browse-note" id="no-issues" hidden>Nothing is over: every guarantee fits its limit, its department and its pool.</p>
 
-      <section class="card" id="add-panel">
+      <section class="card" id="add-panel" hidden>
         <div class="card-head">
           <div>
             <h2>Add to the plan</h2>
@@ -50,6 +57,8 @@
         <div class="actions" id="add-kinds"></div>
       </section>
     </div>
+
+    <div class="plan-backdrop" id="plan-backdrop" hidden></div>
 
     <aside id="side" aria-label="The plan">
       <header class="plan-head">
@@ -80,8 +89,8 @@
 
         <section class="block">
           <div class="tabs" role="tablist" aria-label="Review">
-            <button type="button" role="tab" id="tab-diff" aria-controls="panel-diff" aria-selected="true">Diff</button>
-            <button type="button" role="tab" id="tab-dry" aria-controls="panel-dry" aria-selected="false">Dry-run</button>
+            <button type="button" role="tab" id="tab-diff" aria-controls="panel-diff" aria-selected="true" tabindex="0">Diff</button>
+            <button type="button" role="tab" id="tab-dry" aria-controls="panel-dry" aria-selected="false" tabindex="-1">Dry-run</button>
           </div>
           <div role="tabpanel" id="panel-diff" aria-labelledby="tab-diff">
             <pre class="diff" id="diff" tabindex="0"></pre>
@@ -111,7 +120,16 @@
     </aside>
   </main>
 
-  <dialog class="modal" id="add-dialog" aria-label="Add to the plan">
+  <div class="mobile-plan-bar" id="mobile-plan-bar" role="region" aria-label="Plan summary">
+    <button type="button" class="mobile-plan-trigger" id="open-plan-drawer" aria-controls="side" aria-expanded="false">
+      <span class="pill" id="mobile-plan-state"></span>
+      <span id="mobile-plan-summary">Nothing to apply yet</span>
+      <span class="mobile-plan-hint">Plan</span>
+    </button>
+    <button type="button" class="btn primary" id="mobile-plan-cta" disabled>Review and commit</button>
+  </div>
+
+  <dialog class="modal" id="add-dialog" aria-labelledby="add-dialog-title">
     <form id="add-form" autocomplete="off"></form>
   </dialog>
 
@@ -145,7 +163,7 @@
     </div>
   </dialog>
 
-  <button type="button" class="btn primary" id="show-plan">Show plan</button>
+  <button type="button" class="btn primary" id="show-plan">Show plan <span class="pill" id="show-plan-badge" hidden></span></button>
 
   <div id="tip" role="tooltip" hidden></div>
 

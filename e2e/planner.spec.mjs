@@ -104,6 +104,23 @@ test.describe('GPU quota planner (git mode)', () => {
     expect(sha).toMatch(/^[0-9a-f]{40}$/);
     const tenancy = execFileSync('git', ['-C', repo, 'show', `${sha}:services/kai-scheduler/manifests/tenancy.yaml`], { encoding: 'utf8' });
     expect(tenancy).toMatch(/deserved: 0\.5/);
+
+    // Commit stays disabled for the committed plan across Reload, and unlocks after a new edit.
+    await expect(page.locator('#commit')).toBeDisabled();
+    await page.locator('#commit-dialog [data-close]').click();
+    const reloaded = page.waitForResponse((r) => r.url().includes('/api/reload') && r.ok());
+    const replanned = waitForPlan(page);
+    await page.getByRole('button', { name: 'Reload' }).click();
+    await reloaded;
+    await replanned;
+    await page.getByRole('button', { name: 'Review and commit' }).click();
+    await expect(page.locator('#commit')).toBeDisabled();
+    await page.locator('#commit-dialog [data-close]').click();
+
+    await page.getByRole('spinbutton', { name: /Guaranteed for benchmark-rtx/i }).fill('0.75');
+    await waitForPlan(page);
+    await page.getByRole('button', { name: 'Review and commit' }).click();
+    await expect(page.locator('#commit')).toBeEnabled();
   });
 
   test('reload keeps edits and replans', async ({ page }) => {
@@ -128,12 +145,14 @@ test.describe('GPU quota planner (git mode)', () => {
     await dialog.getByRole('button', { name: 'Cancel' }).click();
 
     // A second pool, which the department is given a queue on first.
-    await page.locator('#add-kinds [data-add="NodePool"]').click();
+    await page.locator('#add-menu-btn').click();
+    await page.locator('#add-menu-list [data-add="NodePool"]').click();
     await dialog.locator('[name="name"]').fill('h100');
     await dialog.locator('[name="labelValue"]').fill('h100');
     await dialog.getByRole('button', { name: 'Add to the plan' }).click();
     await expect(dialog).toBeHidden();
-    await page.getByRole('button', { name: 'Queue on another pool' }).click();
+    await page.locator('#add-menu-btn').click();
+    await page.getByRole('menuitem', { name: 'Queue on another pool' }).click();
     await dialog.locator('[name="owner"]').selectOption('Department/platform');
     await dialog.locator('[name="pool"]').selectOption('h100');
     await dialog.getByRole('button', { name: 'Add to the plan' }).click();
@@ -168,5 +187,144 @@ test.describe('GPU quota planner (git mode)', () => {
     await page.getByRole('button', { name: 'Switch between light and dark' }).click();
     const after = await root.evaluate((el) => el.dataset.theme ?? '');
     expect(after).not.toBe(before);
+  });
+
+  test('hiding the plan shows the floating reopen pill with edit count', async ({ page }) => {
+    await page.getByRole('spinbutton', { name: /Guaranteed for benchmark-rtx/i }).fill('0.5');
+    await waitForPlan(page);
+
+    await page.locator('#hide-plan').click();
+    await expect(page.locator('#side')).toBeHidden();
+    const reopen = page.locator('#show-plan');
+    await expect(reopen).toBeVisible();
+    await expect(page.locator('#show-plan-badge')).toBeVisible();
+    await expect(page.locator('#show-plan-badge')).toContainText('1');
+
+    await reopen.click();
+    await expect(page.locator('#side')).toBeVisible();
+    await expect(reopen).toBeHidden();
+  });
+
+  test('"Only issues" combined with a non-matching filter shows an empty-state note with Clear filter', async ({ page }) => {
+    await page.getByRole('spinbutton', { name: /Guaranteed for workspace-rtx/i }).fill('4');
+    await waitForPlan(page);
+    await page.getByRole('button', { name: 'Only issues' }).click();
+    await page.locator('#browse-filter').fill('does-not-exist');
+
+    await expect(page.locator('#no-match')).toBeVisible();
+    await expect(page.locator('#no-issues')).toBeHidden();
+    await page.locator('#clear-filter').click();
+    await expect(page.locator('#browse-filter')).toHaveValue('');
+    await expect(page.locator('#no-match')).toBeHidden();
+    await expect(page.locator('.row[data-queue="workspace-rtx"]')).toBeVisible();
+  });
+
+  test('inline row issues and quick-fit actions resolve errors in one click', async ({ page }) => {
+    // Set benchmark-rtx limit to 1 and guarantee to 2 to trigger guarantee > limit error.
+    await page.getByRole('spinbutton', { name: /Limit for benchmark-rtx/i }).fill('1');
+    await waitForPlan(page);
+    await page.getByRole('spinbutton', { name: /Guaranteed for benchmark-rtx/i }).fill('2');
+    await waitForPlan(page);
+
+    const rowIssues = page.locator('.row[data-queue="benchmark-rtx"] .row-issues');
+    await expect(rowIssues).toBeVisible();
+    await expect(rowIssues).toContainText(/limit/i);
+
+    await rowIssues.getByRole('button', { name: /Raise limit to 2/i }).click();
+    await waitForPlan(page);
+    await expect(rowIssues).toBeHidden();
+
+    // Oversubscribe department platform and resolve via the department quick-fit button.
+    await page.getByRole('spinbutton', { name: /Guaranteed for workspace-rtx/i }).fill('4');
+    await waitForPlan(page);
+    const deptFit = page.locator('.dept[data-dept="platform"] .quick-fit').first();
+    await expect(deptFit).toBeVisible();
+    await deptFit.click();
+    await waitForPlan(page);
+    await expect(page.locator('.dept[data-dept="platform"] .dept-flags')).not.toContainText('over');
+  });
+
+  test('reset all asks for confirmation before discarding multiple edits', async ({ page }) => {
+    await page.getByRole('spinbutton', { name: /Guaranteed for benchmark-rtx/i }).fill('0.5');
+    await waitForPlan(page);
+    await page.getByRole('spinbutton', { name: /Guaranteed for workspace-rtx/i }).fill('2');
+    await waitForPlan(page);
+    await expect(page.locator('#changes')).not.toContainText('No changes yet');
+
+    const dialog = page.locator('#confirm-dialog');
+    await page.locator('#reset-all').click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('Reset all changes?');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#changes')).not.toContainText('No changes yet');
+
+    await page.locator('#reset-all').click();
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Reset all' }).click();
+    await waitForPlan(page);
+    await expect(page.locator('#changes')).toContainText('No changes yet');
+  });
+
+  test('plan tabs support keyboard arrow navigation', async ({ page }) => {
+    const diff = page.locator('#tab-diff');
+    const dry = page.locator('#tab-dry');
+
+    await diff.focus();
+    await diff.press('ArrowRight');
+    await expect(dry).toBeFocused();
+    await expect(dry).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#panel-dry')).toBeVisible();
+    await expect(page.locator('#panel-diff')).toBeHidden();
+
+    await dry.press('Home');
+    await expect(diff).toBeFocused();
+    await expect(diff).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#panel-diff')).toBeVisible();
+  });
+
+  test('narrow viewport uses the slide-over plan drawer without horizontal overflow', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'rtx-pro-6000', level: 2 })).toBeVisible();
+
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+
+    // Make an edit so Review and commit is enabled inside the drawer.
+    await page.getByRole('spinbutton', { name: /Guaranteed for benchmark-rtx/i }).fill('0.5');
+    await waitForPlan(page);
+
+    const trigger = page.locator('#open-plan-drawer');
+    await expect(trigger).toBeVisible();
+    await trigger.click();
+    await expect(page.locator('main')).toHaveClass(/plan-drawer-open/);
+    await expect(page.locator('#side')).toBeVisible();
+    await expect(page.locator('#side')).toHaveAttribute('aria-modal', 'true');
+    await expect(page.locator('#left')).toHaveJSProperty('inert', true);
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+
+    // Escape closes a modal opened from the drawer without closing the drawer behind it.
+    await page.locator('#commit-open').click();
+    await expect(page.locator('#commit-dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#commit-dialog')).toBeHidden();
+    await expect(page.locator('main')).toHaveClass(/plan-drawer-open/);
+
+    await page.keyboard.press('Escape');
+    await expect(page.locator('main')).not.toHaveClass(/plan-drawer-open/);
+    await expect(page.locator('#left')).toHaveJSProperty('inert', false);
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(trigger).toBeFocused();
+
+    // Activating a finding from inside the drawer closes it and moves focus to the revealed target.
+    await page.getByRole('spinbutton', { name: /Guaranteed for workspace-rtx/i }).fill('4');
+    await waitForPlan(page);
+    await trigger.click();
+    await expect(page.locator('main')).toHaveClass(/plan-drawer-open/);
+    await page.locator('#findings .finding-btn').first().click();
+    await expect(page.locator('main')).not.toHaveClass(/plan-drawer-open/);
+    const activeTag = await page.evaluate(() => document.activeElement?.tagName ?? '');
+    expect(activeTag).not.toBe('BODY');
   });
 });

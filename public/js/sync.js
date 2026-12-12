@@ -5,6 +5,7 @@ import { buildDisplay } from '/core/display.js';
 import {
   value, baseValue, edits, plan, session, fid,
 } from './state.js';
+import { hooks } from './hooks.js';
 
 export function paint() {
   if (!plan) return;
@@ -34,7 +35,8 @@ function syncControls() {
     const box = wrap.querySelector(`input[type=checkbox][name="${CSS.escape(id)}/unlimited"]`);
     const was = wrap.querySelector('.was');
     const unlimited = Boolean(box);
-    const max = () => Number(wrap.dataset.maxFn ? wrap._maxFn?.() : wrap.dataset.maxDefault) || 8;
+    const rawMax = typeof wrap._maxFn === 'function' ? Number(wrap._maxFn()) : Number(wrap.dataset.maxDefault);
+    const max = () => (Number.isFinite(rawMax) && rawMax > 0 ? rawMax : 8);
 
     const v = value(id);
     const open = unlimited && v === UNLIMITED;
@@ -45,7 +47,10 @@ function syncControls() {
     }
     if (range) {
       range.disabled = open;
-      range.max = String(Math.max(max(), open || v === null ? 0 : v, 1));
+      const ceil = Math.max(max(), open || v === null ? 0 : v, 1);
+      const isFractional = Number.isFinite(v) && v !== UNLIMITED && !Number.isInteger(v);
+      range.step = String(isFractional || ceil <= 16 ? 0.25 : ceil <= 32 ? 0.5 : 1);
+      range.max = String(ceil);
       if (document.activeElement !== range) range.value = open || v === null ? range.max : String(v);
       range.style.setProperty('--fill', `${(Number(range.value) / Number(range.max)) * 100}%`);
     }
@@ -65,8 +70,9 @@ function issueIndex() {
   for (const f of plan.findings) {
     if (f.level !== 'error' && f.level !== 'warning') continue;
     if (f.queue) {
-      const at = queues.get(f.queue) ?? { error: [], warning: [] };
+      const at = queues.get(f.queue) ?? { error: [], warning: [], details: [] };
       at[f.level].push(f.message);
+      at.details.push(f);
       queues.set(f.queue, at);
     }
     if (f.pool) {
@@ -149,8 +155,30 @@ function applyDisplay(display) {
     const callout = section.querySelector('[data-callout="dept"]');
     callout.hidden = !d.overHanded;
     if (d.overHanded) {
-      callout.replaceChildren(icon('error'), h('span', {}, `These projects are guaranteed ${cards(d.sum)} between them, but the department only has ${cards(d.share)}. `,
-        h('b', {}, `${cards(d.over)} of those guarantees cannot be met`), ' — lower a project, or raise what the department is guaranteed.'));
+      const dqDesId = fid('Department', d.dept, section.dataset.deptDq, 'gpu', 'deserved');
+      const dqLimId = fid('Department', d.dept, section.dataset.deptDq, 'gpu', 'limit');
+      const dqLim = value(dqLimId);
+      const needsLimitRaise = dqLim !== UNLIMITED && Number.isFinite(dqLim) && dqLim < d.sum;
+      const sig = `${d.sum}|${d.share}|${d.over}|${needsLimitRaise}`;
+      if (callout.dataset.sig !== sig) {
+        callout.dataset.sig = sig;
+        callout.replaceChildren(
+          h('div', { class: 'callout-body' },
+            icon('error'),
+            h('span', {}, `These projects are guaranteed ${cards(d.sum)} between them, but the department only has ${cards(d.share)}. `,
+              h('b', {}, `${cards(d.over)} of those guarantees cannot be met`), ' — lower a project, or raise what the department is guaranteed.')),
+          h('div', { class: 'callout-actions' },
+            h('button', {
+              type: 'button',
+              class: 'btn small quick-fit',
+              onclick: () => {
+                hooks.setEdit(dqDesId, d.sum);
+                if (needsLimitRaise) hooks.setEdit(dqLimId, d.sum);
+              },
+            }, needsLimitRaise ? `Fit department (${show(d.sum)})` : `Set department to ${show(d.sum)}`)));
+      }
+    } else {
+      callout.dataset.sig = '';
     }
     const split = section.querySelector('.split');
     const segs = [...split.querySelectorAll('.seg:not(.free)')];
@@ -171,7 +199,9 @@ function applyDisplay(display) {
     setOver(section.querySelector('.split-wrap > .bar-over'), d.marks.share);
 
     for (const row of rows) {
-      const q = display.queues[row.dataset.queue];
+      const qName = row.dataset.queue;
+      const projName = row.dataset.project;
+      const q = display.queues[qName];
       if (!q) continue;
       row.querySelector('.des').style.width = `${q.desPct}%`;
       row.querySelector('.lim').style.width = `${q.limPct}%`;
@@ -181,15 +211,52 @@ function applyDisplay(display) {
       const text = row.querySelector('.usage .text');
       text.title = above ? 'More than the planned limit is in use right now' : '';
       text.replaceChildren(...(q.allocated !== null ? [h('b', { class: above ? 'above' : '' }, show(round(q.allocated))), ' in use'] : ['usage not read']));
-      const at = issues.queues.get(row.dataset.queue);
+
+      const at = issues.queues.get(qName);
       const mark = row.querySelector('.row-flag');
       row._issues = at ? [...at.error, ...at.warning] : [];
       mark.hidden = !at;
       if (at) {
-        mark.className = `row-flag ${at.error.length ? 'bad' : 'warn'}`;
-        mark.replaceChildren(icon(at.error.length ? 'error' : 'warning'));
+        const isErr = at.error.length > 0;
+        mark.className = `row-flag ${isErr ? 'bad' : 'warn'}`;
+        mark.setAttribute('aria-label', `${isErr ? 'Error' : 'Warning'} on ${projName}: ${row._issues.join('; ')}`);
+        mark.replaceChildren(icon(isErr ? 'error' : 'warning'));
       }
       row.classList.toggle('has-warning', Boolean(at?.warning.length) && !at.error.length);
+
+      // Inline single-line issue summary + quick-fit actions directly under affected project rows.
+      const inline = row.querySelector('.row-issues');
+      if (inline) {
+        inline.hidden = !at;
+        if (at) {
+          const isErr = at.error.length > 0;
+          const primary = at.details[0];
+          const extraCount = at.details.length - 1;
+          const overLim = q.lim !== UNLIMITED && q.lim !== null && q.des > q.lim + 1e-9;
+          const sig = `${isErr}|${primary.message}|${extraCount}|${overLim ? `${q.des}:${q.lim}` : ''}`;
+          if (inline.dataset.sig !== sig) {
+            inline.dataset.sig = sig;
+            const quickActions = [];
+            if (overLim) {
+              const desId = fid('Project', projName, qName, 'gpu', 'deserved');
+              const limId = fid('Project', projName, qName, 'gpu', 'limit');
+              quickActions.push(
+                h('button', { type: 'button', class: 'btn small quick-fit', onclick: () => hooks.setEdit(limId, q.des) }, `Raise limit to ${show(q.des)}`),
+                h('button', { type: 'button', class: 'btn small quick-fit', onclick: () => hooks.setEdit(desId, q.lim) }, `Lower guarantee to ${show(q.lim)}`),
+              );
+            }
+            inline.className = `row-issues ${isErr ? 'bad' : 'warn'}`;
+            inline.replaceChildren(
+              icon(isErr ? 'error' : 'warning'),
+              h('span', { class: 'row-issues-text', title: row._issues.join('\n') },
+                primary.message,
+                extraCount > 0 ? h('span', { class: 'row-issues-more' }, ` (+${extraCount} more)`) : null),
+              quickActions.length ? h('span', { class: 'row-issues-actions' }, ...quickActions) : null);
+          }
+        } else {
+          inline.dataset.sig = '';
+        }
+      }
     }
   }
 
@@ -206,19 +273,48 @@ function applyDisplay(display) {
     article.classList.toggle('over', p.overDepts);
     keep(article, p.overDepts || p.overProjects || found.error + found.warning > 0 || troubled.has(article.dataset.pool));
 
+    const useOverCap = p.used !== null && p.cards !== null && p.used > p.cards + 1e-9;
     const use = article.querySelector('.bar-use');
     use.hidden = p.usedPct === null;
+    use.classList.toggle('over', useOverCap);
     if (p.usedPct !== null) use.firstElementChild.style.width = `${p.usedPct}%`;
     article.querySelector('.facts').replaceChildren(...[
       fact('Guaranteed to departments', show(p.promised), p.cards === null ? '' : `of ${show(p.cards)}`, p.overDepts),
       fact('Guaranteed to projects', show(p.handed), `of ${show(p.promised)}`, p.overProjects),
-      p.used === null ? h('span', {}, 'Live usage not read') : h('span', { class: 'in-use' }, h('i', { class: 'key' }), 'In use right now ', h('b', {}, show(p.used))),
+      p.used === null
+        ? h('span', {}, 'Live usage not read')
+        : h('span', {
+          class: `in-use${useOverCap ? ' over' : ''}`,
+          title: useOverCap ? 'Reported live usage exceeds the pool card count' : '',
+        }, h('i', { class: 'key' }), 'In use right now ', h('b', {}, show(p.used))),
     ]);
     const callout = article.querySelector('[data-callout="pool"]');
     callout.hidden = !p.overDepts;
     if (p.overDepts) {
-      callout.replaceChildren(icon('error'), h('span', {}, `Departments are guaranteed ${cards(p.promised)} between them, but this pool has ${cards(p.cards)}. `,
-        h('b', {}, `${cards(p.over)} too many`), ' — until it fits, no department here can count on its full guarantee. Lower the guarantees below.'));
+      const deptEditsOnPool = p.depts
+        .map((d) => fid('Department', d.dept, d.queue, 'gpu', 'deserved'))
+        .filter((id) => edits.has(id));
+      const sig = `${p.promised}|${p.cards}|${p.over}|${deptEditsOnPool.join(',')}`;
+      if (callout.dataset.sig !== sig) {
+        callout.dataset.sig = sig;
+        callout.replaceChildren(
+          h('div', { class: 'callout-body' },
+            icon('error'),
+            h('span', {}, `Departments are guaranteed ${cards(p.promised)} between them, but this pool has ${cards(p.cards)}. `,
+              h('b', {}, `${cards(p.over)} too many`), ' — until it fits, no department here can count on its full guarantee. Lower the guarantees below.')),
+          deptEditsOnPool.length
+            ? h('div', { class: 'callout-actions' },
+              h('button', {
+                type: 'button',
+                class: 'btn small quick-fit',
+                onclick: () => {
+                  for (const id of deptEditsOnPool) hooks.setEdit(id, baseValue(id));
+                },
+              }, 'Revert department edits'))
+            : null);
+      }
+    } else {
+      callout.dataset.sig = '';
     }
   }
 
@@ -262,6 +358,8 @@ function applyDisplay(display) {
       worst === 'bad' ? icon('error') : worst === 'warn' ? icon('warning') : null,
       tone === 'bad' || !(found.error + found.warning) ? text : found.error ? plural(found.error, 'error') : plural(found.warning, 'warning')));
   }
+
+  hooks.syncEmptyNotes();
 }
 
 /** The stretch of a bar past what there is to give: from `at` percent to its end. */

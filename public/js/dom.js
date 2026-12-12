@@ -40,21 +40,78 @@ export function icon(name) {
   return svg;
 }
 
-export function tip(el, content) {
+let tipOwner = null;
+let tipDismissBound = false;
+
+export function hideTip() {
   const box = $('tip');
-  const place = (e) => {
+  if (box) box.hidden = true;
+  tipOwner = null;
+}
+
+function bindGlobalTipDismiss() {
+  if (tipDismissBound) return;
+  tipDismissBound = true;
+  document.addEventListener('keydown', (e) => {
+    const box = $('tip');
+    if (e.key === 'Escape' && box && !box.hidden) {
+      hideTip();
+      // A dialog's own Escape must still close it.
+      if (!document.querySelector('dialog[open]')) e.preventDefault();
+    }
+  });
+  window.addEventListener('scroll', hideTip, { capture: true, passive: true });
+  document.addEventListener('pointerdown', (e) => {
+    if (tipOwner && !tipOwner.contains(e.target)) hideTip();
+  });
+}
+
+export function tip(el, content) {
+  bindGlobalTipDismiss();
+  const box = $('tip');
+  const placeAt = (x, y) => {
     const r = box.getBoundingClientRect();
-    box.style.left = `${Math.max(8, Math.min(window.innerWidth - r.width - 8, e.clientX - r.width / 2))}px`;
-    box.style.top = `${e.clientY - r.height - 14 < 8 ? e.clientY + 18 : e.clientY - r.height - 14}px`;
+    box.style.left = `${Math.max(8, Math.min(window.innerWidth - r.width - 8, x - r.width / 2))}px`;
+    box.style.top = `${y - r.height - 14 < 8 ? y + 18 : y - r.height - 14}px`;
   };
-  el.addEventListener('pointerenter', (e) => {
-    box.replaceChildren(...[content()].flat());
+  const showTip = (x, y) => {
+    const nodes = [content()].flat().filter(Boolean);
+    if (!nodes.length) return;
+    tipOwner = el;
+    box.replaceChildren(...nodes);
     box.style.cssText = el.closest('[style*="--series"]')?.style.cssText ?? '';
     box.hidden = false;
-    place(e);
+    placeAt(x, y);
+  };
+  const showForElement = () => {
+    const r = el.getBoundingClientRect();
+    showTip(r.left + r.width / 2, r.top);
+  };
+  el.addEventListener('pointerenter', (e) => {
+    if (e.pointerType === 'touch') return;
+    showTip(e.clientX, e.clientY);
   });
-  el.addEventListener('pointermove', place);
-  el.addEventListener('pointerleave', () => { box.hidden = true; });
+  el.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch' || box.hidden || tipOwner !== el) return;
+    placeAt(e.clientX, e.clientY);
+  });
+  el.addEventListener('pointerleave', () => {
+    if (tipOwner === el) hideTip();
+  });
+  el.addEventListener('focus', () => {
+    if (el.matches(':focus-visible')) showForElement();
+  });
+  el.addEventListener('blur', () => {
+    if (tipOwner === el) hideTip();
+  });
+  if (el.tagName === 'BUTTON') {
+    el.addEventListener('click', (e) => {
+      if (!el.classList.contains('row-flag')) return;
+      e.stopPropagation();
+      if (tipOwner === el && !box.hidden) hideTip();
+      else showForElement();
+    });
+  }
 }
 
 export function ask(title, body, ok) {
